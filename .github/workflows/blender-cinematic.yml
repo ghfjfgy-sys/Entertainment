@@ -1,0 +1,45 @@
+name: Blender 3D Cinematic Proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "blender/**"
+      - ".github/workflows/blender-cinematic.yml"
+permissions:
+  contents: read
+concurrency:
+  group: blender-cinematic-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render:
+    name: Render 3D lighthouse sequence
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg
+          blender --version
+          ffmpeg -version | head -n 1
+      - name: Render native Blender scene
+        run: blender -b -t 2 --python blender/create_episode.py
+      - name: Encode cinematic MP4
+        run: |
+          ffmpeg -y -hide_banner -loglevel warning \
+            -framerate 24 -i output/blender/frame_%04d.png \
+            -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p \
+            output/blender/letters-from-the-clouds-3d.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json output/blender/letters-from-the-clouds-3d.mp4
+      - name: Upload Blender project and cinematic preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: letters-from-the-clouds-blender-3d-proof
+          path: |
+            output/blender/letters_from_clouds.blend
+            output/blender/preview.png
+            output/blender/letters-from-the-clouds-3d.mp4
+          if-no-files-found: error
+          retention-days: 30
