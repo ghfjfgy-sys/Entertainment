@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: blender-cinematic-\${{ github.ref }}
+  group: blender-cinematic-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   render:
