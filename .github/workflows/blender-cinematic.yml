@@ -21,11 +21,11 @@ jobs:
       - name: Install Blender and FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender ffmpeg libegl1 libgl1
+          sudo apt-get install -y blender ffmpeg libegl1 libegl-mesa0 libgl1 libsm6 libxi6 libxrender1 libxfixes3 libxxf86vm1
           blender --version
           ffmpeg -version | head -n 1
       - name: Render native Blender scene
-        run: blender -b -t 2 --python blender/create_episode.py
+        run: blender -b -t 2 --python-exit-code 1 --python blender/create_episode.py
       - name: Encode cinematic MP4
         run: |
           ffmpeg -y -hide_banner -loglevel warning \
