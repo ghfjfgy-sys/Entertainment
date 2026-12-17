@@ -1,0 +1,110 @@
+name: AI GPU Orchestrator
+
+on:
+  workflow_dispatch:
+    inputs:
+      compute_target:
+        description: "Choose the execution runner"
+        type: choice
+        required: true
+        default: cpu
+        options:
+          - cpu
+          - gpu
+      confirm_gpu:
+        description: "Confirm that a GPU runner is already provisioned and its costs are approved"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-gpu-orchestrator-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate requested compute target
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate GPU approval gate
+        if: inputs.compute_target == 'gpu' && inputs.confirm_gpu != true
+        run: |
+          echo "::error::GPU execution requires explicit confirmation that the runner is provisioned and any costs are approved."
+          exit 1
+      - name: Show selected target
+        run: |
+          echo "Compute target: ${{ inputs.compute_target }}"
+          echo "This workflow does not create or rent cloud resources."
+
+  render-cpu:
+    name: Render on GitHub CPU runner
+    needs: validate
+    if: inputs.compute_target == 'cpu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg libegl1 libegl-mesa0 libgl1 libsm6 libxi6 libxrender1 libxfixes3 libxxf86vm1
+          blender --version
+          ffmpeg -version | head -n 1
+      - name: Render scene
+        run: blender -b -t 2 --python-exit-code 1 --python blender/create_episode.py
+      - name: Encode MP4
+        run: |
+          ffmpeg -y -hide_banner -loglevel warning -framerate 24 -i output/blender/frame_%04d.png \
+            -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p \
+            output/blender/letters-from-the-clouds-3d.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json output/blender/letters-from-the-clouds-3d.mp4
+      - name: Upload render artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: letters-from-clouds-cpu-render
+          path: |
+            output/blender/letters_from_clouds.blend
+            output/blender/preview.png
+            output/blender/letters-from-the-clouds-3d.mp4
+          if-no-files-found: error
+          retention-days: 14
+
+  render-gpu:
+    name: Render on attached NVIDIA GPU runner
+    needs: validate
+    if: inputs.compute_target == 'gpu'
+    runs-on: [self-hosted, linux, x64, gpu]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify NVIDIA GPU and rendering tools
+        run: |
+          set -euo pipefail
+          nvidia-smi
+          command -v blender
+          command -v ffmpeg
+          blender --version
+      - name: Render scene on GPU runner
+        env:
+          CUDA_VISIBLE_DEVICES: "0"
+        run: |
+          blender -b -t 0 --python-exit-code 1 --python blender/create_episode.py
+      - name: Encode MP4
+        run: |
+          ffmpeg -y -hide_banner -loglevel warning -framerate 24 -i output/blender/frame_%04d.png \
+            -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p \
+            output/blender/letters-from-the-clouds-3d.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json output/blender/letters-from-the-clouds-3d.mp4
+      - name: Upload render artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: letters-from-clouds-gpu-render
+          path: |
+            output/blender/letters_from_clouds.blend
+            output/blender/preview.png
+            output/blender/letters-from-the-clouds-3d.mp4
+          if-no-files-found: error
+          retention-days: 30
