@@ -5,7 +5,9 @@ import math, os, random, subprocess, wave, struct
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT = os.path.join(ROOT, "output")
-FRAMES = os.path.join(OUT, "frames")
+SHARD_INDEX = int(os.environ.get("SHARD_INDEX", "0"))
+SHARD_COUNT = int(os.environ.get("SHARD_COUNT", "1"))
+FRAMES = os.path.join(OUT, f"shard-{SHARD_INDEX}", "frames")
 W, H, FPS, DURATION = 1280, 720, 12, 30
 os.makedirs(FRAMES, exist_ok=True)
 random.seed(23)
@@ -143,23 +145,21 @@ def main():
     # Six storyboard panels, one representative frame from each shot.
     board=Image.new("RGB",(1280,1080),(8,15,32))
     bd=ImageDraw.Draw(board)
-    for k in range(6):
-        thumb=draw(k*5+2.5).resize((640,360))
-        x=(k%2)*640; y=(k//2)*360
-        board.paste(thumb,(x,y))
-        bd.rectangle((x,y,x+639,y+359),outline=(130,180,220),width=2)
-    board.save(os.path.join(OUT,"storyboard.jpg"),quality=92)
-    for i in range(FPS*DURATION):
+    if SHARD_INDEX == 0:
+        for k in range(6):
+            thumb=draw(k*5+2.5).resize((640,360))
+            x=(k%2)*640; y=(k//2)*360
+            board.paste(thumb,(x,y))
+            bd.rectangle((x,y,x+639,y+359),outline=(130,180,220),width=2)
+        board.save(os.path.join(OUT,"storyboard.jpg"),quality=92)
+    total=FPS*DURATION
+    first=total*SHARD_INDEX//SHARD_COUNT
+    last=total*(SHARD_INDEX+1)//SHARD_COUNT
+    for i in range(first,last):
         draw(i/FPS).save(os.path.join(FRAMES,f"{i:05d}.jpg"),quality=88)
-        if i%60==0: print(f"Rendered {i}/{FPS*DURATION} frames",flush=True)
-    audio=os.path.join(OUT,"ambient.wav")
-    soundtrack(audio)
-    video=os.path.join(OUT,"episode-01-720p.mp4")
-    subprocess.run(["ffmpeg","-y","-hide_banner","-loglevel","error",
-        "-framerate",str(FPS),"-i",os.path.join(FRAMES,"%05d.jpg"),"-i",audio,
-        "-c:v","libx264","-preset","veryfast","-crf","20","-pix_fmt","yuv420p",
-        "-r","24","-c:a","aac","-b:a","128k","-shortest",video],check=True)
-    print("SUCCESS:",video)
+        if (i-first)%30==0:
+            print(f"Shard {SHARD_INDEX}: {i-first}/{last-first}",flush=True)
+    print(f"SHARD {SHARD_INDEX} COMPLETE: {first}-{last-1}")
 
 if __name__=="__main__":
     main()
