@@ -1,0 +1,37 @@
+name: Anime Studio - Render Episode 01
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tools/**", ".github/workflows/anime-production.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: anime-render-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg and Pillow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          python -m pip install Pillow
+      - name: Render storyboard and episode
+        run: python tools/render_episode.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anime-episode-01-720p
+          path: |
+            output/episode-01-720p.mp4
+            output/storyboard.jpg
+            output/ambient.wav
+          if-no-files-found: error
+          retention-days: 14
