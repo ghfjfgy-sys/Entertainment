@@ -1,16 +1,24 @@
-name: Anime Studio - Render Episode 01
+name: Anime Studio - Parallel Production
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["tools/**", ".github/workflows/anime-production.yml"]
+    paths:
+      - "tools/**"
+      - ".github/workflows/anime-production.yml"
 permissions:
   contents: read
 concurrency:
-  group: anime-render-${{ github.ref }}
+  group: anime-parallel-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  render:
+  render-shards:
+    name: Render frame shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -18,15 +26,52 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install FFmpeg and Pillow
+      - name: Install drawing dependency
+        run: python -m pip install Pillow
+      - name: Render assigned frames
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: 4
+        run: python tools/render_episode.py
+      - name: Upload frame shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: anime-frame-shard-${{ matrix.shard }}
+          path: |
+            output/shard-${{ matrix.shard }}/frames/*.jpg
+            ${{ matrix.shard == 0 && 'output/storyboard.jpg' || '' }}
+          if-no-files-found: error
+          retention-days: 14
+
+  assemble:
+    name: Assemble and validate final episode
+    needs: render-shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          python -m pip install --upgrade pip
-          python -m pip install Pillow
-      - name: Render storyboard and episode
-        run: python tools/render_episode.py
-      - uses: actions/upload-artifact@v4
+      - name: Download all frame shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: anime-frame-shard-*
+          path: output/shards
+          merge-multiple: false
+      - name: Assemble MP4 and soundtrack
+        run: python tools/assemble_episode.py
+      - name: Validate video metadata
+        run: |
+          ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of json output/episode-01-720p.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 output/episode-01-720p.mp4)" = "1280"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 output/episode-01-720p.mp4)" = "720"
+      - name: Upload final episode
+        uses: actions/upload-artifact@v4
         with:
           name: anime-episode-01-720p
           path: |
@@ -34,4 +79,4 @@ jobs:
             output/storyboard.jpg
             output/ambient.wav
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
