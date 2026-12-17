@@ -6,7 +6,8 @@ OUT=os.path.join(ROOT,"output")
 SHARDS=os.path.join(OUT,"shards")
 FRAMES=os.path.join(OUT,"frames")
 os.makedirs(FRAMES,exist_ok=True)
-files=glob.glob(os.path.join(SHARDS,"**","frames","*.jpg"),recursive=True)
+files=glob.glob(os.path.join(SHARDS,"**","*.jpg"),recursive=True)
+files=[p for p in files if os.path.basename(p)[:-4].isdigit()]
 files=sorted(files,key=lambda p:int(os.path.basename(p)[:-4]))
 expected=360
 if len(files)!=expected:
